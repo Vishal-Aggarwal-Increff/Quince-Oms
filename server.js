@@ -8,15 +8,42 @@ const PORT = Number(process.env.PORT) || 8080;
 const BASE = "/pub-sub-transform/api/transform/oms";
 // Comma-separated route keys to force a failure response, e.g. FAIL_ROUTES=pack,manifest
 const FAIL_ROUTES = new Set((process.env.FAIL_ROUTES || "").split(",").map((s) => s.trim()).filter(Boolean));
-const DOC_BASE_URL = process.env.DOC_BASE_URL || "https://example.com/mock-docs";
+// Base for document URLs handed to WMS. WMS downloads these (invoice, labels), so by default they
+// point back at this server's /docs route, which serves a real PDF. Override only if needed.
+const DOC_BASE_URL = process.env.DOC_BASE_URL || process.env.RENDER_EXTERNAL_URL;
 const MAX_LOG = 100;
 
 const requestLog = [];
 let counter = 0;
+let docBase = DOC_BASE_URL ? `${DOC_BASE_URL.replace(/\/+$/, "")}/docs` : null;
 
 const nextId = () => ++counter;
 const now = () => new Date().toISOString();
-const doc = (name, id) => `${DOC_BASE_URL}/${name}-${id}.pdf`;
+const doc = (name, id) => `${docBase}/${name}-${id}.pdf`;
+
+// Minimal valid one-page PDF showing `text`.
+function makePdf(text) {
+  const safe = text.replace(/[\\()]/g, "\\$&");
+  const stream = `BT /F1 18 Tf 72 720 Td (${safe}) Tj ET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = objects.map((obj, i) => {
+    const offset = pdf.length;
+    pdf += `${i + 1} 0 obj\n${obj}\nendobj\n`;
+    return offset;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  pdf += offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf, "latin1");
+}
 
 // ---- Route handlers: each returns { status, body } ----
 
@@ -144,6 +171,17 @@ function record(entry) {
 
 const server = http.createServer(async (req, res) => {
   const path = new URL(req.url, "http://localhost").pathname.replace(/\/+$/, "") || "/";
+
+  if (!docBase && req.headers.host) {
+    const proto = req.headers["x-forwarded-proto"] || "http";
+    docBase = `${proto}://${req.headers.host}/docs`;
+  }
+
+  if (req.method === "GET" && path.startsWith("/docs/")) {
+    const name = decodeURIComponent(path.slice("/docs/".length)).replace(/\.pdf$/, "");
+    res.writeHead(200, { "Content-Type": "application/pdf" });
+    return res.end(makePdf(`Mock OMS document: ${name}`));
+  }
 
   if (req.method === "GET" && (path === "/" || path === "/health")) {
     return send(res, 200, { status: "UP", routes: Object.keys(ROUTES), failRoutes: [...FAIL_ROUTES] });

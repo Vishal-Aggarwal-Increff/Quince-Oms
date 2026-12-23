@@ -54,4 +54,11 @@ Set env var `FAIL_ROUTES` to force a `500 { "message": ... }` for some routes, c
 
 Example: `FAIL_ROUTES=pack` makes close-shipment fail with the OMS error message.
 
-Other env vars: `PORT` (set by Render), `DOC_BASE_URL` (base for the dummy document URLs).
+## Documents
+
+Document URLs in responses (invoice, labels, manifest, handover) point back at this server's
+`GET /docs/<name>.pdf`, which serves a real one-page PDF. WMS downloads the invoice from that URL
+(`download/invoice-and-labels`), so it must be reachable. The base comes from `DOC_BASE_URL`, else
+Render's `RENDER_EXTERNAL_URL`, else the request's host.
+
+Other env vars: `PORT` (set by Render).
