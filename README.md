@@ -61,4 +61,13 @@ Document URLs in responses (invoice, labels, manifest, handover) point back at t
 (`download/invoice-and-labels`), so it must be reachable. The base comes from `DOC_BASE_URL`, else
 Render's `RENDER_EXTERNAL_URL`, else the request's host.
 
-Other env vars: `PORT` (set by Render).
+## IDs, AWBs and transporter
+
+- All ids (shipment, invoice, manifest, handover, AWB) are numeric-timestamp based, so they stay unique
+  after the free Render instance restarts. WMS reuses an existing manifest with the same external id and
+  finds labels by AWB, so repeated ids would link the wrong records.
+- Shipping labels and pack boxes carry an `awbNumber`; the parcel manifest screen looks labels up by it.
+- Labels use transporter `TRANSPORTER` (default `MOCK_TRANSPORTER`). When manifesting, pick the same
+  transporter in WMS, or the manifest fails with a transporter mismatch.
+
+Other env vars: `PORT` (set by Render), `TRANSPORTER`.

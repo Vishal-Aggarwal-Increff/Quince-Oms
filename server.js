@@ -11,13 +11,18 @@ const FAIL_ROUTES = new Set((process.env.FAIL_ROUTES || "").split(",").map((s) =
 // Base for document URLs handed to WMS. WMS downloads these (invoice, labels), so by default they
 // point back at this server's /docs route, which serves a real PDF. Override only if needed.
 const DOC_BASE_URL = process.env.DOC_BASE_URL || process.env.RENDER_EXTERNAL_URL;
+// Transporter on labels must match the one picked on the WMS manifest screen (MANIFEST_ERR_010).
+const TRANSPORTER = process.env.TRANSPORTER || "MOCK_TRANSPORTER";
 const MAX_LOG = 100;
 
 const requestLog = [];
 let counter = 0;
 let docBase = DOC_BASE_URL ? `${DOC_BASE_URL.replace(/\/+$/, "")}/docs` : null;
 
-const nextId = () => ++counter;
+// Numeric ids unique across restarts (Render free tier restarts often). WMS dedupes manifests by
+// external id and looks labels up by AWB, so a reused id would silently link the wrong record.
+// Stays below Number.MAX_SAFE_INTEGER so it fits a Java Long exactly.
+const nextId = () => Date.now() * 1000 + (counter++ % 1000);
 const now = () => new Date().toISOString();
 const doc = (name, id) => `${docBase}/${name}-${id}.pdf`;
 
@@ -54,12 +59,16 @@ function pack(body) {
   const packBoxes = (body.shipments || [])
     .flatMap((s) => s.packBoxes || [])
     .filter((b) => b && b.boxCode)
-    .map((b) => ({ boxCode: b.boxCode, boxLabelUrl: doc(`box-label-${b.boxCode}`, id) }));
+    .map((b) => ({
+      boxCode: b.boxCode,
+      awbNumber: `MOCKAWB${id}${b.boxCode}`,
+      boxLabelUrl: doc(`box-label-${b.boxCode}`, id),
+    }));
   return {
     status: 200,
     body: {
       externalShipmentId: `MOCK-SHP-${ref}-${id}`,
-      transporter: "MOCK_TRANSPORTER",
+      transporter: TRANSPORTER,
       packageSku: null,
       invoice: {
         clientId: body.clientId ?? null,
@@ -70,7 +79,8 @@ function pack(body) {
         externalInvoiceDate: now(),
         generatedInvoiceDate: now(),
       },
-      shippingLabels: [{ documentUrl: doc("shipping-label", id), type: "SHIPMENT" }],
+      // awbNumber is how the manifest screen finds the shipment's label (parcel flow)
+      shippingLabels: [{ awbNumber: `MOCKAWB${id}`, documentUrl: doc("shipping-label", id), type: "SHIPMENT" }],
       packBoxes,
     },
   };
@@ -88,7 +98,7 @@ function manifest(body) {
         channelId: body.channelId ?? null,
         clientId: body.clientId ?? null,
         warehouseId: body.warehouseId ?? null,
-        transporter: body.transporter || "MOCK_TRANSPORTER",
+        transporter: body.transporter || TRANSPORTER,
       },
     ],
   };
