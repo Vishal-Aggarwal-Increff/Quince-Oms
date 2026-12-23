@@ -1,0 +1,13 @@
+{
+  "name": "quince-oms",
+  "version": "1.0.0",
+  "description": "Mock OMS pub-sub-transform server for WMS2 functional testing",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
